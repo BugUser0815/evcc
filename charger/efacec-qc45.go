@@ -18,7 +18,7 @@ import (
 const (
 	qc45RegDCActiveConnector  = 4
 	qc45RegType2Session       = 22
-	qc45RegEnergyConnector1   = 50               // 2 registers, unsigned 32-bit Wh, high word first
+	qc45RegEnergyConnector1   = 50 // 2 registers, unsigned 32-bit Wh, high word first
 	qc45RegEnergyConnector2   = 52
 	qc45RegEnergyConnector3   = 54
 	qc45RegDCPower            = 100
@@ -66,10 +66,10 @@ type EfacecQC45 struct {
 	mu              sync.Mutex
 	ioMu            sync.Mutex // serialize Modbus reads and writes (heartbeat included)
 	lastDCConnector uint16
-	evccEnabled     bool       // explicit evcc Enable(true), never inferred from a session
-	requestedKw     uint16     // active requested budget; 0 while disabled
-	lastOfferedKw   uint16     // last evcc configured power, reused only on explicit re-enable
-	pendingAt       time.Time  // protects against reusing old MaxCurrent values on Enable(true)
+	evccEnabled     bool      // explicit evcc Enable(true), never inferred from a session
+	requestedKw     uint16    // active requested budget; 0 while disabled
+	lastOfferedKw   uint16    // last evcc configured power, reused only on explicit re-enable
+	pendingAt       time.Time // protects against reusing old MaxCurrent values on Enable(true)
 }
 
 func init() {

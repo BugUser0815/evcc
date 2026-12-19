@@ -32,8 +32,9 @@ jobs:
           cache: true
       - name: Test the QC45 driver
         run: |
-          go test ./charger -run '^TestEfacecQC45' -count=1 -v
+          go test -race ./charger -run '^TestEfacecQC45' -count=1 -v
           go vet ./charger
+          go build ./charger
       - name: Verify Go formatting
         run: |
           gofmt -d charger/efacec-qc45.go charger/efacec-qc45_test.go

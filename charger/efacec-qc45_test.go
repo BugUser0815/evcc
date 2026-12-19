@@ -87,12 +87,18 @@ type qc45TestBus struct {
 	data  []byte
 	err   error
 	reads int
+	idReg uint16
 }
 
 func (b *qc45TestBus) ReadHoldingRegisters(address, quantity uint16) ([]byte, error) {
 	b.reads++
-	assert.Equal(b.t, uint16(126), address)
-	assert.Equal(b.t, uint16(9), quantity)
+	if b.idReg != 0 {
+		assert.Equal(b.t, b.idReg, address)
+		assert.Equal(b.t, uint16(17), quantity)
+	} else {
+		assert.Equal(b.t, uint16(126), address)
+		assert.Equal(b.t, uint16(9), quantity)
+	}
 	return b.data, b.err
 }
 
@@ -172,4 +178,31 @@ func TestEfacecQC45Type2HasNoSoc(t *testing.T) {
 	assert.False(t, api.HasCap[api.Battery](c))
 	assert.True(t, api.HasCap[api.Identifier](c))
 	assert.Zero(t, bus.reads)
+}
+
+func TestEfacecQC45Identifier(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		reg  uint16
+	}{
+		{"dc", 146},
+		{"type2", 163},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			bus := &qc45TestBus{t: t, idReg: tc.reg, data: make([]byte, 34)}
+			id, ok := api.Cap[api.Identifier](newEfacecQC45(nil, bus, tc.mode))
+			require.True(t, ok)
+			const tag = "001234ABCDEF"
+			binary.BigEndian.PutUint16(bus.data, uint16(len(tag)))
+			copy(bus.data[2:], tag)
+			got, err := id.Identify()
+			require.NoError(t, err)
+			assert.Equal(t, tag, got)
+
+			binary.BigEndian.PutUint16(bus.data, 0)
+			got, err = id.Identify()
+			require.NoError(t, err)
+			assert.Empty(t, got)
+		})
+	}
 }
