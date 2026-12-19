@@ -8,6 +8,7 @@ on:
     paths:
       - '**/*stop_on_full*.go'
       - 'core/loadpoint.go'
+      - 'core/loadpoint_vehicle.go'
       - 'charger/efacec-qc45*'
       - 'charger/keba*'
       - 'charger/keba/**'
@@ -35,8 +36,12 @@ jobs:
           mkdir -p dist && touch dist/empty
           go test -race ./core ./charger ./charger/keba -run 'StopOnFull|TestEfacecQC45|TestUpdatePowerZero|TestLimitSoc' -count=1 -v
           go vet ./core ./charger ./charger/keba
+      - name: Run package tests and validate charger documentation
+        run: |
+          go test -race ./core ./charger ./charger/keba ./util/templates -count=1
+          make docs > "$RUNNER_TEMP/charger-docs.log" || { tail -n 25 "$RUNNER_TEMP/charger-docs.log"; exit 1; }
       - name: Check formatting
         run: |
-          files=$(git ls-files '*stop_on_full*.go' 'charger/keba/*.go' charger/efacec-qc45.go charger/keba-modbus.go core/loadpoint.go)
+          files=$(git ls-files '*stop_on_full*.go' 'charger/keba/*.go' charger/efacec-qc45.go charger/keba-modbus.go core/loadpoint.go core/loadpoint_vehicle.go)
           gofmt -d $files
           test -z "$(gofmt -l $files)"
