@@ -154,3 +154,20 @@ func TestKebaStopOnFullInvalidTag(t *testing.T) {
 		require.ErrorContains(t, err, "stoponfull")
 	}
 }
+
+func TestKebaStopOnFullLateReading(t *testing.T) {
+	s, client := newKebaFullTest()
+	const id = "00aabbcc"
+	_, err := s.StopOnFull(api.StatusC, id, 80)
+	require.NoError(t, err)
+	assert.False(t, s.PollForFullCharge(id))
+	_, err = s.StopOnFull(api.StatusC, id, 99)
+	require.NoError(t, err)
+	_, err = s.StopOnFull(api.StatusB, id, 0)
+	require.NoError(t, err)
+	assert.True(t, s.PollForFullCharge(id))
+	assert.False(t, s.PollForFullCharge("aaaaaaaa"))
+	assert.Empty(t, client.stops)
+	s.pollUntil = time.Now().Add(-time.Second)
+	assert.False(t, s.PollForFullCharge(id))
+}

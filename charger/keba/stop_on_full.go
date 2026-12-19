@@ -68,15 +68,28 @@ func (c *SessionClient) Session() (Report100, error) {
 			if msg.Addr != addr || msg.Report == nil || msg.Report.ID != 100 {
 				continue
 			}
-			var r Report100
-			if err := json.Unmarshal(msg.Message, &r); err != nil {
-				return Report100{}, errors.New("invalid KEBA session report")
-			}
-			return r, nil
+			return parseSession(msg.Message)
 		case <-timer.C:
 			return Report100{}, errors.New("KEBA report 100 timeout, check UDP 7090")
 		}
 	}
+}
+
+func parseSession(data []byte) (Report100, error) {
+	var r Report100
+	if err := json.Unmarshal(data, &r); err != nil {
+		return Report100{}, errors.New("invalid KEBA session report")
+	}
+	// Missing end markers must not be interpreted as an active transaction.
+	var markers struct {
+		Started *int64 `json:"started[s]"`
+		Ended   *int64 `json:"ended[s]"`
+		Reason  *int   `json:"reason"`
+	}
+	if err := json.Unmarshal(data, &markers); err != nil || markers.Started == nil || markers.Ended == nil || markers.Reason == nil {
+		return Report100{}, errors.New("incomplete KEBA session report")
+	}
+	return r, nil
 }
 
 // ValidTag checks the eight-byte RFID token required by the KEBA stop command.

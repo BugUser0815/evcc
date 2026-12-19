@@ -4,7 +4,9 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
+	"github.com/benbjohnson/clock"
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/coordinator"
 	"github.com/evcc-io/evcc/core/soc"
@@ -18,9 +20,11 @@ type fullStopCharger struct {
 	idCharger
 	value float64
 	hold  bool
+	tag   string
 }
 
-func (c *fullStopCharger) StopOnFull(_ api.ChargeStatus, _ string, value float64) (bool, error) {
+func (c *fullStopCharger) StopOnFull(_ api.ChargeStatus, id string, value float64) (bool, error) {
+	c.tag = id
 	c.value = value
 	return c.hold, nil
 }
@@ -121,4 +125,52 @@ func TestStopOnFullDefaultIsOff(t *testing.T) {
 	lp.limitSoc = 100
 	assert.False(t, lp.stopOnFull("CARD", 100, nil))
 	assert.False(t, lp.LimitSocReached())
+}
+
+func TestStopOnFullRunsBeforeSyncAndFastCharge(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	c := api.NewMockCharger(ctrl)
+	c.EXPECT().Status().Return(api.StatusC, nil).Times(2)
+	battery := api.NewMockBattery(ctrl)
+	battery.EXPECT().Soc().Return(100.0, nil).Times(2)
+	reader := api.NewMockIdentifier(ctrl)
+	reader.EXPECT().Identify().Return("CARD", nil)
+	reader.EXPECT().Identify().Return("", errors.New("read error"))
+	stop := &fullStopCharger{hold: true}
+
+	lp := NewLoadpoint(util.NewLogger("lp"), nil)
+	lp.charger = &struct {
+		api.Charger
+		api.Battery
+		api.Identifier
+		api.FullChargeStopper
+	}{c, battery, reader, stop}
+	lp.chargeMeter, lp.chargeRater, lp.chargeTimer = &Null{}, &Null{}, &Null{}
+	lp.status, lp.mode, lp.enabled = api.StatusC, api.ModeNow, true
+	lp.wakeUpTimer = NewTimer()
+	for _, expected := range []string{"CARD", ""} {
+		lp.Update(0, 0, nil, nil, false, false, 0, nil, nil, nil)
+		assert.Equal(t, expected, stop.tag)
+		assert.Equal(t, float64(100), stop.value)
+		assert.False(t, lp.enabled)
+	}
+}
+
+type lateFullCharge struct{ idCharger }
+
+func (c *lateFullCharge) PollForFullCharge(id string) bool { return id == "CARD" }
+
+func TestStopOnFullPollAfterCharge(t *testing.T) {
+	timer := clock.NewMock()
+	lp := NewLoadpoint(util.NewLogger("lp"), nil)
+	lp.charger = new(lateFullCharge)
+	lp.clock, lp.status, lp.vehicleIdentifier = timer, api.StatusB, "CARD"
+	lp.socUpdated = timer.Now()
+	assert.False(t, lp.vehicleSocPollAllowed())
+	timer.Add(time.Minute)
+	assert.True(t, lp.vehicleSocPollAllowed())
+	lp.vehicleIdentifier = "GUEST"
+	assert.False(t, lp.vehicleSocPollAllowed())
+	lp.status, lp.vehicleIdentifier = api.StatusA, "CARD"
+	assert.False(t, lp.vehicleSocPollAllowed())
 }

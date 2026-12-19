@@ -139,6 +139,7 @@ func NewKebaFromConfig(ctx context.Context, other map[string]any) (api.Charger, 
 			return nil, err
 		}
 		implement.Has[api.FullChargeStopper](wb, stopper)
+		implement.Has[api.FullChargePoller](wb, stopper)
 	}
 
 	if hasEnergyMeter {

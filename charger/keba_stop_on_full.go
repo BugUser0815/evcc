@@ -28,6 +28,7 @@ type kebaStopOnFull struct {
 	armed     keba.Report100
 	attempts  int
 	nextCheck time.Time
+	pollUntil time.Time
 	confirmed bool
 }
 
@@ -55,7 +56,13 @@ func (s *kebaStopOnFull) reset() {
 	s.armed = keba.Report100{}
 	s.attempts = 0
 	s.nextCheck = time.Time{}
+	s.pollUntil = time.Time{}
 	s.confirmed = false
+}
+
+func (s *kebaStopOnFull) PollForFullCharge(id string) bool {
+	return !s.confirmed && s.attempts < 3 && s.armed.SessionID > 0 &&
+		strings.EqualFold(id, s.armed.RFIDTag[:8]) && time.Now().Before(s.pollUntil)
 }
 
 func (s *kebaStopOnFull) StopOnFull(status api.ChargeStatus, id string, soc float64) (bool, error) {
@@ -83,8 +90,12 @@ func (s *kebaStopOnFull) StopOnFull(status api.ChargeStatus, id string, soc floa
 		return false, nil
 	}
 
-	arming := status == api.StatusC && soc > 0 && soc < 100
-	if s.attempts == 0 && !(arming && s.armed.SessionID == 0 || soc == 100 && s.armed.SessionID != 0) {
+	if status == api.StatusC && soc >= 90 && soc <= 100 {
+		s.pollUntil = time.Now().Add(15 * time.Minute)
+	}
+	arm := s.armed.SessionID == 0 && status == api.StatusC && soc > 0 && soc < 100
+	full := s.armed.SessionID != 0 && soc == 100
+	if !arm && !full && s.attempts == 0 {
 		return false, nil
 	}
 	if time.Now().Before(s.nextCheck) {
@@ -133,6 +144,9 @@ func (s *kebaStopOnFull) StopOnFull(status api.ChargeStatus, id string, soc floa
 		return status == api.StatusB, errors.New("KEBA session stop unconfirmed, check the charging provider")
 	}
 	if soc != 100 || r.EPres <= 0 {
+		if s.attempts > 0 {
+			s.nextCheck = time.Now().Add(30 * time.Second)
+		}
 		return s.attempts > 0 && status == api.StatusB, nil
 	}
 

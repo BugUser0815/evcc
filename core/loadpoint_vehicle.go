@@ -364,6 +364,13 @@ func (lp *Loadpoint) vehicleSocPollAllowed() bool {
 		return true
 	}
 
+	// Some vehicles report 100% only after switching from charging to connected.
+	if lp.Soc.Poll.Mode == loadpoint.PollCharging && lp.connected() && lp.clock.Since(lp.socUpdated) >= time.Minute {
+		if poller, ok := api.Cap[api.FullChargePoller](lp.charger); ok && poller.PollForFullCharge(lp.vehicleIdentifier) {
+			return true
+		}
+	}
+
 	remaining := lp.Soc.Poll.Interval - lp.clock.Since(lp.socUpdated)
 
 	honourUpdateInterval := lp.Soc.Poll.Mode == loadpoint.PollAlways ||

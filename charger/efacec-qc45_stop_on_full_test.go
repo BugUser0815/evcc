@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/util"
@@ -134,6 +135,11 @@ func TestEfacecQC45StopOnFullErrors(t *testing.T) {
 	assert.True(t, hold)
 	assert.Zero(t, stop.charger.dcBudgetLocked())
 	assert.Equal(t, []uint16{0}, bus.writes)
+	stop.requestedAt = time.Now().Add(-time.Minute)
+	hold, err = stop.StopOnFull(api.StatusB, "CARD", 100)
+	require.ErrorContains(t, err, "unconfirmed")
+	assert.True(t, hold)
+	assert.Len(t, bus.writes, 1)
 }
 
 func TestEfacecQC45StopOnFullConfig(t *testing.T) {

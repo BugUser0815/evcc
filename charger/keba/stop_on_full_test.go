@@ -50,7 +50,7 @@ func TestStopOnFullUDP(t *testing.T) {
 	listener.send(UDPMsg{
 		Addr:    addr,
 		Report:  &Report{ID: 100},
-		Message: []byte(`{"ID":"100","Serial":"00012345","Session ID":123,"ended[s]":0,"reason":0,"RFID tag":"0011223300000000"}`),
+		Message: []byte(`{"ID":"100","Serial":"00012345","Session ID":123,"started[s]":9,"ended[s]":0,"reason":0,"RFID tag":"0011223300000000"}`),
 	})
 	result := <-done
 	require.NoError(t, result.err)
@@ -59,6 +59,18 @@ func TestStopOnFullUDP(t *testing.T) {
 	require.Error(t, client.Stop("00112233"))
 	require.NoError(t, client.Stop(result.report.RFIDTag))
 	assert.Equal(t, "stop 0011223300000000", read())
+}
+
+func TestStopOnFullIncompleteReport(t *testing.T) {
+	for _, report := range []string{
+		`{}`,
+		`{"started[s]":2,"reason":0}`,
+		`{"started[s]":2,"ended[s]":0,"reason":null}`,
+		`{"started[s]":2,"ended[s]":0,"reason":"unknown"}`,
+	} {
+		_, err := parseSession([]byte(report))
+		require.Error(t, err)
+	}
 }
 
 func TestStopOnFullDoesNotReplaceUDPSubscriber(t *testing.T) {

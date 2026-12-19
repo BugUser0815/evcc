@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/util/modbus"
@@ -14,8 +15,9 @@ type qc45StopOnFull struct {
 	charger *EfacecQC45
 	tags    []string
 
-	armed   qc45Session
-	stopped bool
+	armed       qc45Session
+	requestedAt time.Time
+	warned      bool
 }
 
 type qc45Session struct {
@@ -62,10 +64,18 @@ func (s *qc45StopOnFull) session() (qc45Session, error) {
 
 func (s *qc45StopOnFull) StopOnFull(status api.ChargeStatus, id string, soc float64) (bool, error) {
 	if status == api.StatusA || (id != "" && id != s.armed.tag) {
+		if status == api.StatusA && !s.requestedAt.IsZero() {
+			s.charger.log.INFO.Println("QC45 DC session ended locally")
+		}
 		s.armed = qc45Session{}
-		s.stopped = false
+		s.requestedAt = time.Time{}
+		s.warned = false
 	}
-	if s.stopped {
+	if !s.requestedAt.IsZero() {
+		if !s.warned && time.Since(s.requestedAt) >= 30*time.Second {
+			s.warned = true
+			return true, fmt.Errorf("QC45 DC session stop unconfirmed, check the station and charging provider")
+		}
 		return true, nil
 	}
 	if status == api.StatusA || id == "" || !slices.Contains(s.tags, id) {
@@ -100,7 +110,7 @@ func (s *qc45StopOnFull) StopOnFull(status api.ChargeStatus, id string, soc floa
 
 	// Explicit zero invokes the station's DC RemoteStop guard. Even on a
 	// failed write the heartbeat must keep revoking the permit.
-	s.stopped = true
+	s.requestedAt = time.Now()
 	s.charger.log.INFO.Println("100% SoC: requesting QC45 DC session stop")
 	return true, s.charger.Enable(false)
 }
