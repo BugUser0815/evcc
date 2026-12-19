@@ -1,8 +1,14 @@
 package charger
 
 import (
+	"encoding/binary"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/evcc-io/evcc/api"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEfacecQC45MaxPower(t *testing.T) {
@@ -74,4 +80,96 @@ func TestEfacecQC45CanResumeExplicitlyEnabledPreviousCurrent(t *testing.T) {
 	if fresh.lastOfferedKw != 0 {
 		t.Fatal("a new driver must never inherit a QC45 power request")
 	}
+}
+
+type qc45TestBus struct {
+	t     *testing.T
+	data  []byte
+	err   error
+	reads int
+}
+
+func (b *qc45TestBus) ReadHoldingRegisters(address, quantity uint16) ([]byte, error) {
+	b.reads++
+	assert.Equal(b.t, uint16(126), address)
+	assert.Equal(b.t, uint16(9), quantity)
+	return b.data, b.err
+}
+
+func (b *qc45TestBus) WriteSingleRegister(uint16, uint16) ([]byte, error) {
+	b.t.Fatal("reading SoC must never write a charging budget")
+	return nil, nil
+}
+
+func qc45Snapshot(version, flags, connector, soc uint16) []byte {
+	var data []byte
+	for _, v := range []uint16{version, flags, connector, 27, 35, 27, 35, 27, soc} {
+		data = binary.BigEndian.AppendUint16(data, v)
+	}
+	return data
+}
+
+func TestEfacecQC45Soc(t *testing.T) {
+	bus := &qc45TestBus{t: t}
+	c := newEfacecQC45(nil, bus, "dc")
+	battery, ok := api.Cap[api.Battery](c)
+	require.True(t, ok)
+	assert.True(t, api.HasCap[api.Identifier](c))
+	assert.True(t, api.HasCap[api.Meter](c))
+
+	tests := []struct {
+		name string
+		data []byte
+		want float64
+	}{
+		{"CCS charging", qc45Snapshot(1, 5, 2, 48), 48},
+		{"disconnected with stale SoC", qc45Snapshot(1, 0, 0, 48), 0},
+		{"CHAdeMO starting", qc45Snapshot(1, 1, 1, 1), 1},
+		{"DC and AC active", qc45Snapshot(1, 15, 2, 100), 100},
+		{"AC only", qc45Snapshot(1, 2, 2, 53), 0},
+		{"no connector", qc45Snapshot(1, 1, 0, 53), 0},
+		{"wrong connector", qc45Snapshot(1, 1, 3, 53), 0},
+		{"waiting for SoC", qc45Snapshot(1, 1, 2, 0), 0},
+		{"unknown schema", qc45Snapshot(2, 1, 2, 53), 0},
+	}
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			bus.data = tc.data
+			got, err := battery.Soc()
+			if tc.want == 0 {
+				require.ErrorIs(t, err, api.ErrNotAvailable)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, i+1, bus.reads)
+		})
+	}
+}
+
+func TestEfacecQC45SocErrors(t *testing.T) {
+	bus := &qc45TestBus{t: t}
+	battery, ok := api.Cap[api.Battery](newEfacecQC45(nil, bus, "dc"))
+	require.True(t, ok)
+	for _, data := range [][]byte{
+		nil, make([]byte, 17), make([]byte, 19),
+		qc45Snapshot(1, 1, 2, 101), qc45Snapshot(1, 1, 2, 65535),
+	} {
+		bus.data = data
+		soc, err := battery.Soc()
+		assert.Error(t, err)
+		assert.Zero(t, soc)
+	}
+
+	bus.err = errors.New("connection lost")
+	_, err := battery.Soc()
+	assert.ErrorIs(t, err, bus.err)
+}
+
+func TestEfacecQC45Type2HasNoSoc(t *testing.T) {
+	bus := &qc45TestBus{t: t}
+	c := newEfacecQC45(nil, bus, "type2")
+	assert.False(t, api.HasCap[api.Battery](c))
+	assert.True(t, api.HasCap[api.Identifier](c))
+	assert.Zero(t, bus.reads)
 }

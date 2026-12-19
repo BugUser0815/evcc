@@ -10,22 +10,29 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/api"
+	"github.com/evcc-io/evcc/api/implement"
 	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/modbus"
 )
 
 const (
-	qc45RegDCActiveConnector = 4
-	qc45RegType2Session      = 22
-	qc45RegEnergyConnector1  = 50 // 2 registers, unsigned 32-bit Wh, high word first
-	qc45RegEnergyConnector2  = 52
-	qc45RegEnergyConnector3  = 54
+	qc45RegDCActiveConnector  = 4
+	qc45RegType2Session       = 22
+	qc45RegEnergyConnector1   = 50               // 2 registers, unsigned 32-bit Wh, high word first
+	qc45RegEnergyConnector2   = 52
+	qc45RegEnergyConnector3   = 54
 	qc45RegDCPower            = 100
 	qc45RegType2Power         = 101
 	qc45RegDCBudget           = 110
 	qc45RegACBudget           = 111
-	qc45PermitRefreshInterval = 5 * time.Second // station rejects stale DC grants after 30 s
-	qc45PendingPermitMaxAge = 10 * time.Second // evcc calls MaxCurrent immediately before Enable(true)
+	qc45PermitRefreshInterval = 5 * time.Second  // station rejects stale DC grants after 30 s
+	qc45PendingPermitMaxAge   = 10 * time.Second // evcc calls MaxCurrent immediately before Enable(true)
+
+	qc45RegSchema       = 126
+	qc45RegSessionFlags = 127
+	qc45RegDCConnector  = 128
+	qc45RegDCSoc        = 134
+	qc45FlagDCSession   = 1 << 0
 
 	// Extended read-only telemetry exported by the native-integration bridge.
 	// Identifier blocks contain one length register followed by 16 registers
@@ -33,9 +40,14 @@ const (
 	qc45RegDCIdentifier       = 146
 	qc45RegType2Identifier    = 163
 	qc45IdentifierRegisters   = 17
-	qc45RegDCPhaseCurrents     = 180 // 3 registers, 0.1 A: L1/L2/L3
+	qc45RegDCPhaseCurrents    = 180 // 3 registers, 0.1 A: L1/L2/L3
 	qc45RegType2PhaseCurrents = 183 // 3 registers, 0.1 A: L1/L2/L3
 )
+
+type qc45Modbus interface {
+	ReadHoldingRegisters(address, quantity uint16) ([]byte, error)
+	WriteSingleRegister(address, value uint16) ([]byte, error)
+}
 
 // EfacecQC45 implements evcc control for the Efacec QC45 through the
 // embedded Modbus/TCP bridge running inside the QC45 EVCSD/Tomcat JVM.
@@ -46,17 +58,18 @@ const (
 // OCPP remains responsible for authorization and transaction start/stop. evcc
 // controls the available charging power through the Modbus budget registers.
 type EfacecQC45 struct {
+	implement.Caps
 	log  *util.Logger
-	conn *modbus.Connection
+	conn qc45Modbus
 	mode string
 
 	mu              sync.Mutex
 	ioMu            sync.Mutex // serialize Modbus reads and writes (heartbeat included)
 	lastDCConnector uint16
-	evccEnabled     bool   // explicit evcc Enable(true), never inferred from a session
-	requestedKw     uint16 // active requested budget; 0 while disabled
-	lastOfferedKw   uint16 // last evcc configured power, reused only on explicit re-enable
-	pendingAt       time.Time // protects against reusing old MaxCurrent values on Enable(true)
+	evccEnabled     bool       // explicit evcc Enable(true), never inferred from a session
+	requestedKw     uint16     // active requested budget; 0 while disabled
+	lastOfferedKw   uint16     // last evcc configured power, reused only on explicit re-enable
+	pendingAt       time.Time  // protects against reusing old MaxCurrent values on Enable(true)
 }
 
 func init() {
@@ -111,11 +124,7 @@ func NewEfacecQC45(ctx context.Context, settings modbus.TcpSettings, mode string
 	log := util.NewLogger("efacec-qc45")
 	conn.Logger(log.TRACE)
 
-	c := &EfacecQC45{
-		log:  log,
-		conn: conn,
-		mode: mode,
-	}
+	c := newEfacecQC45(log, conn, mode)
 	if mode == "dc" {
 		// Clear a budget left by a former evcc process before handing control
 		// to its fail-closed heartbeat. A station reboot also starts at 0 kW.
@@ -125,6 +134,54 @@ func NewEfacecQC45(ctx context.Context, settings modbus.TcpSettings, mode string
 		go c.refreshDCPermit(ctx)
 	}
 	return c, nil
+}
+
+func newEfacecQC45(log *util.Logger, conn qc45Modbus, mode string) *EfacecQC45 {
+	c := &EfacecQC45{
+		Caps: implement.New(),
+		log:  log,
+		conn: conn,
+		mode: mode,
+	}
+	if mode == "dc" {
+		implement.Has(c, implement.Battery(c.soc))
+	}
+	return c
+}
+
+func (c *EfacecQC45) soc() (float64, error) {
+	// One bridge snapshot keeps the session and SoC together across connector changes.
+	block := modbus.Block{Register: qc45RegSchema, Count: qc45RegDCSoc - qc45RegSchema + 1}
+	c.ioMu.Lock()
+	b, err := c.conn.ReadHoldingRegisters(block.Register, block.Count)
+	c.ioMu.Unlock()
+	if err != nil {
+		return 0, fmt.Errorf("read QC45 DC SoC: %w", err)
+	}
+	if len(b) != 2*int(block.Count) {
+		return 0, fmt.Errorf("unexpected QC45 SoC block length %d", len(b))
+	}
+
+	word := func(reg uint16) uint16 {
+		return binary.BigEndian.Uint16(b[block.ByteOffset(reg):])
+	}
+	if word(qc45RegSchema) != 1 || word(qc45RegSessionFlags)&qc45FlagDCSession == 0 {
+		return 0, api.ErrNotAvailable
+	}
+	if connector := word(qc45RegDCConnector); connector != 1 && connector != 2 {
+		return 0, api.ErrNotAvailable
+	}
+
+	soc := word(qc45RegDCSoc)
+	// The bridge also returns zero before the vehicle supplies its first sample.
+	if soc == 0 {
+		return 0, api.ErrNotAvailable
+	}
+	if soc > 100 {
+		return 0, fmt.Errorf("invalid QC45 SoC %d%%", soc)
+	}
+
+	return float64(soc), nil
 }
 
 func (c *EfacecQC45) readRegister(reg uint16) (uint16, error) {
