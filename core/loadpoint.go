@@ -1945,7 +1945,7 @@ func (lp *Loadpoint) publishEnergyStats() {
 // - offline or no vehicle connected (e.g. integrated device): missing capacity, hence no estimate
 //   - charger may still provide soc
 //   - no estimator
-func (lp *Loadpoint) publishSocAndRange() {
+func (lp *Loadpoint) publishSocAndRange() (measured float64, source api.Vehicle) {
 	// guard for socEstimator removed by api and keep a local copy in order to avoid race conditions
 	// https://github.com/evcc-io/evcc/issues/16180
 	socEstimator := lp.socEstimator
@@ -1988,7 +1988,8 @@ func (lp *Loadpoint) publishSocAndRange() {
 	socR, limitR, _ := socAndLimit("charger", lp.charger)
 	if socR == nil && (lp.vehicleSocPollAllowed() || lp.chargerHasFeature(api.IntegratedDevice)) {
 		var socErr error
-		socR, limitR, socErr = socAndLimit("vehicle", lp.GetVehicle())
+		source = lp.GetVehicle()
+		socR, limitR, socErr = socAndLimit("vehicle", source)
 
 		// keep polling async vehicle APIs that return ErrMustRetry until a SoC
 		// arrives, instead of waiting for the next interval
@@ -2009,6 +2010,7 @@ func (lp *Loadpoint) publishSocAndRange() {
 	}
 
 	if socR != nil {
+		measured = *socR
 		if socEstimator == nil {
 			lp.vehicleSoc = *socR
 		} else {
@@ -2047,6 +2049,7 @@ func (lp *Loadpoint) publishSocAndRange() {
 
 	// trigger message after variables are updated
 	lp.bus.Publish(evVehicleSoc, lp.vehicleSoc)
+	return measured, source
 }
 
 // addTask adds a single task to the queue
@@ -2192,9 +2195,10 @@ func (lp *Loadpoint) Update(sitePower, batteryPower float64, consumption, feedin
 	}
 
 	// identify connected vehicle
+	var identifier string
 	if lp.connected() && !lp.chargerHasFeature(api.IntegratedDevice) {
 		// read identity and run associated action
-		lp.identifyVehicle()
+		identifier = lp.identifyVehicle()
 
 		// find vehicle by status for a couple of minutes after connecting
 		if lp.vehicleUnidentified() {
@@ -2207,7 +2211,10 @@ func (lp *Loadpoint) Update(sitePower, batteryPower float64, consumption, feedin
 
 	// publish soc after updating charger status to make sure
 	// initial update of connected state matches charger status
-	lp.publishSocAndRange()
+	measured, source := lp.publishSocAndRange()
+	if lp.stopOnFull(identifier, measured, source) {
+		return
+	}
 
 	// sync settings with charger
 	if err := lp.syncCharger(); err != nil {

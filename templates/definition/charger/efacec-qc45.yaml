@@ -22,7 +22,23 @@ params:
     choice: ["tcpip"]
   - name: mode
     default: dc
+  - name: stoponfull
+    type: list
+    private: true
+    advanced: true
+    description:
+      de: DC-Sitzung bei 100 % SoC beenden
+      en: End DC session at 100% SoC
+    help:
+      de: Exakte Kartenkennungen der QC45, eine pro Eintrag. Nur für DC. Leer lassen zum Deaktivieren. Erfordert die QC45-Bridge mit aktivem Sitzungsstopp bei 0 kW.
+      en: Exact QC45 identifiers, one per entry. DC only. Leave empty to disable. Requires the QC45 bridge with active session stop at 0 kW.
 render: |
   type: efacec-qc45
   {{- include "modbus" . }}
   mode: {{ .mode }}
+  {{- if .stoponfull }}
+  stoponfull:
+  {{- range .stoponfull }}
+    - {{ quote . }}
+  {{- end }}
+  {{- end }}

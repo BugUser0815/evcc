@@ -79,12 +79,13 @@ func init() {
 // NewEfacecQC45FromConfig creates an Efacec QC45 charger from generic config.
 func NewEfacecQC45FromConfig(ctx context.Context, other map[string]any) (api.Charger, error) {
 	cc := struct {
-		URI     string
-		ID      uint8
-		RTU     *bool `mapstructure:"rtu"`
-		Delay   time.Duration
-		Timeout time.Duration
-		Mode    string
+		URI        string
+		ID         uint8
+		RTU        *bool `mapstructure:"rtu"`
+		Delay      time.Duration
+		Timeout    time.Duration
+		Mode       string
+		StopOnFull []string
 	}{
 		ID:   1,
 		Mode: "dc",
@@ -102,7 +103,25 @@ func NewEfacecQC45FromConfig(ctx context.Context, other map[string]any) (api.Cha
 		Timeout: cc.Timeout,
 	}
 
-	return NewEfacecQC45(ctx, settings, cc.Mode)
+	if len(cc.StopOnFull) > 0 {
+		if !strings.EqualFold(strings.TrimSpace(cc.Mode), "dc") {
+			return nil, fmt.Errorf("stoponfull requires QC45 DC mode")
+		}
+		for _, tag := range cc.StopOnFull {
+			if tag == "" || len(tag) > 32 || tag != strings.TrimSpace(tag) || strings.ContainsAny(tag, "*?") {
+				return nil, fmt.Errorf("stoponfull requires exact QC45 identifiers of 1 to 32 bytes")
+			}
+		}
+	}
+
+	c, err := NewEfacecQC45(ctx, settings, cc.Mode)
+	if err != nil {
+		return nil, err
+	}
+	if len(cc.StopOnFull) > 0 {
+		implement.Has[api.FullChargeStopper](c, &qc45StopOnFull{charger: c, tags: cc.StopOnFull})
+	}
+	return c, nil
 }
 
 // NewEfacecQC45 creates an Efacec QC45 charger.

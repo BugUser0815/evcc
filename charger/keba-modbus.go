@@ -79,6 +79,7 @@ func NewKebaFromConfig(ctx context.Context, other map[string]any) (api.Charger, 
 	cc := struct {
 		embed              `mapstructure:",squash"`
 		modbus.TcpSettings `mapstructure:",squash"`
+		StopOnFull         []string
 	}{
 		TcpSettings: modbus.TcpSettings{
 			ID: 255,
@@ -127,6 +128,17 @@ func NewKebaFromConfig(ctx context.Context, other map[string]any) (api.Charger, 
 			// falsely report the value in “Wh” instead of “0.1 Wh”.
 			wb.energyFactor = 1e3
 		}
+	}
+
+	if len(cc.StopOnFull) > 0 {
+		if !hasRFID || wb.regEnable != kebaRegEnable {
+			return nil, fmt.Errorf("stoponfull requires a KEBA P30 with RFID")
+		}
+		stopper, err := wb.newStopOnFull(cc.URI, cc.StopOnFull)
+		if err != nil {
+			return nil, err
+		}
+		implement.Has[api.FullChargeStopper](wb, stopper)
 	}
 
 	if hasEnergyMeter {

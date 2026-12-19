@@ -52,28 +52,28 @@ func (lp *Loadpoint) setVehicleIdentifier(id string) {
 	}
 }
 
-// identifyVehicle reads vehicle identification from charger
-func (lp *Loadpoint) identifyVehicle() {
+// identifyVehicle returns only the identifier read during this update.
+func (lp *Loadpoint) identifyVehicle() string {
 	identifier, ok := api.Cap[api.Identifier](lp.charger)
 	if !ok {
-		return
+		return ""
 	}
 
 	id, err := identifier.Identify()
 	if err != nil {
 		lp.log.ERROR.Println("charger vehicle id:", err)
-		return
+		return ""
 	}
 
 	if lp.vehicleIdentifier == id {
-		return
+		return id
 	}
 
 	// vehicle found or removed
 	lp.setVehicleIdentifier(id)
 
 	if id != "" {
-		lp.log.DEBUG.Println("charger vehicle id:", id)
+		lp.log.DEBUG.Println("charger vehicle identifier available")
 
 		if vehicle := lp.selectVehicleByID(id); vehicle != nil {
 			lp.stopVehicleDetection()
@@ -84,6 +84,7 @@ func (lp *Loadpoint) identifyVehicle() {
 			}
 		}
 	}
+	return id
 }
 
 // selectVehicleByID selects the vehicle with the given ID

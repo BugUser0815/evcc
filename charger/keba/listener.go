@@ -101,8 +101,6 @@ func (l *Listener) listen() {
 		}
 
 		body := strings.TrimSpace(string(b[:read]))
-		l.log.TRACE.Printf("recv %s: %v", addr.String(), body)
-
 		msg := UDPMsg{
 			Addr:    addr.String(),
 			Message: []byte(body),
@@ -121,6 +119,9 @@ func (l *Listener) listen() {
 			msg.Report = &report
 		}
 
+		if msg.Report == nil || msg.Report.ID < 100 {
+			l.log.TRACE.Printf("recv %s: %v", addr.String(), body)
+		}
 		l.send(msg)
 	}
 }

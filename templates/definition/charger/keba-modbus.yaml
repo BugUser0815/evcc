@@ -26,9 +26,25 @@ params:
     choice: ["tcpip"]
     id: 255
   - name: welcomecharge
+  - name: stoponfull
+    type: list
+    private: true
+    advanced: true
+    description:
+      de: RFID-Sitzung bei 100 % SoC beenden
+      en: End RFID session at 100% SoC
+    help:
+      de: Nur P30 mit RFID und UDP 7090. Vollständige RFID-Kennungen aus UDP „report 100“ eintragen (16 Hex-Zeichen). Die Modbus-Kennung muss genau einem Fahrzeug mit SoC zugeordnet sein. Leer lassen zum Deaktivieren.
+      en: P30 with RFID and UDP 7090 only. Enter complete RFID tags from UDP report 100 (16 hex characters). Map the Modbus identifier to exactly one vehicle with SoC. Leave empty to disable.
 render: |
   type: keba-modbus
   {{- include "modbus" . }}
   {{- if eq .welcomecharge "true" }}
   features: ["welcomecharge"]
+  {{- end }}
+  {{- if .stoponfull }}
+  stoponfull:
+  {{- range .stoponfull }}
+    - {{ quote . }}
+  {{- end }}
   {{- end }}
