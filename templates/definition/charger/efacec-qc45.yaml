@@ -1,0 +1,28 @@
+template: efacec-qc45
+products:
+  - brand: Efacec
+    description:
+      generic: QC45
+capabilities: ["meter", "dim", "rfid"]
+requirements:
+  description:
+    de: |
+      Experimentelle Modbus-TCP-Anbindung für die Efacec QC45 mit installierter QC45-Modbus-Bridge.
+      Im Modus "dc" liest evcc die Kennung und den Ladestand der aktiven CCS- oder CHAdeMO-Sitzung. Der Modus "type2" liefert die AC-Kennung. Die Ladeleistung für Typ 2 legt der Betreiber fest.
+    en: |
+      Experimental Modbus TCP integration for the Efacec QC45 with the QC45 Modbus bridge installed.
+      In "dc" mode evcc reads the identifier and state of charge of the active CCS or CHAdeMO session. The "type2" mode reports the AC identifier. The operator sets the Type 2 charging power.
+  evcc: []
+caveats:
+  - description:
+      de: OCPP verwaltet die Autorisierung. Für DC benötigt die QC45 die Freigabe und eine positive Leistungsvorgabe von evcc. Der Treiber erneuert die Freigabe alle fünf Sekunden. Sie verfällt nach 30 Sekunden ohne Erneuerung.
+      en: OCPP handles authorization. DC charging requires an explicit enable and a positive power budget from evcc. The driver renews the permit every five seconds. It expires after 30 seconds without renewal.
+params:
+  - name: modbus
+    choice: ["tcpip"]
+  - name: mode
+    default: dc
+render: |
+  type: efacec-qc45
+  {{- include "modbus" . }}
+  mode: {{ .mode }}
