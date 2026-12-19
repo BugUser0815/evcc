@@ -15,6 +15,11 @@ type sessionLimitCharger struct {
 	status   api.ChargeStatus
 	err      error
 	commands []bool
+	external bool
+}
+
+func (c *sessionLimitCharger) Enabled() (bool, error) {
+	return c.external, nil
 }
 
 func (c *sessionLimitCharger) Enable(enabled bool) error {
@@ -43,6 +48,9 @@ func TestLoadpointSessionLimit(t *testing.T) {
 		lp.status = api.StatusB
 		assert.True(t, lp.enforceSessionLimit())
 		assert.Equal(t, []bool{false}, c.commands)
+		c.external = true
+		assert.True(t, lp.enforceSessionLimit())
+		assert.Equal(t, []bool{false, false}, c.commands)
 
 		lp.status, c.hold, c.err = api.StatusA, false, nil
 		assert.False(t, lp.enforceSessionLimit())

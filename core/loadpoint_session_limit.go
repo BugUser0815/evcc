@@ -16,12 +16,18 @@ func (lp *Loadpoint) enforceSessionLimit() bool {
 		return false
 	}
 
-	// The charger may still be delivering power on the first update after
-	// a restart, when the cached enabled flag is false.
-	if !lp.enabled && lp.charging() {
+	// A paused vehicle may resume on its own if the station was enabled
+	// externally while the cached enabled flag is false.
+	if lp.enabled {
+		err = lp.setLimit(0)
+	} else if lp.charging() {
 		err = lp.charger.Enable(false)
 	} else {
-		err = lp.setLimit(0)
+		var enabled bool
+		enabled, err = lp.charger.Enabled()
+		if err == nil && enabled {
+			err = lp.charger.Enable(false)
+		}
 	}
 	if err != nil {
 		lp.log.ERROR.Printf("disable expired session: %v", err)

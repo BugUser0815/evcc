@@ -53,6 +53,21 @@ func (s *kebaSessionLimit) EnforceSessionLimit(status api.ChargeStatus) (bool, e
 	return s.check(status, time.Now())
 }
 
+// On a synchronized P30, started[s] can be a UTC Unix timestamp while
+// Sec is still device uptime. Never subtract values from different clocks.
+func kebaElapsed(r keba.Report100, now time.Time) (int64, error) {
+	const unix2000 = 946684800
+	elapsed := r.Sec - r.StartedS
+	if r.StartedS >= unix2000 && r.Sec < unix2000 {
+		elapsed = now.Unix() - r.StartedS
+	}
+	if r.Sec < 0 || r.StartedS < 0 || elapsed < 0 || elapsed > r.Sec ||
+		(r.Sec >= unix2000 && r.StartedS < unix2000) {
+		return 0, errors.New("inconsistent KEBA session clock, check time synchronization")
+	}
+	return elapsed, nil
+}
+
 func (s *kebaSessionLimit) check(status api.ChargeStatus, now time.Time) (bool, error) {
 	if status == api.StatusA {
 		s.reset()
@@ -72,8 +87,8 @@ func (s *kebaSessionLimit) check(status api.ChargeStatus, now time.Time) (bool, 
 	if err != nil || uint32(serial) != s.serial || r.ID != 100 {
 		return s.expiredID != 0, errors.New("KEBA session report does not match the Modbus station")
 	}
-	if r.SessionID < 0 || r.StartedS < 0 || r.Sec < r.StartedS {
-		return s.expiredID != 0, errors.New("invalid KEBA session clock or number")
+	if r.SessionID < 0 {
+		return s.expiredID != 0, errors.New("invalid KEBA session number")
 	}
 	if r.SessionID != s.expiredID || r.StartedS != s.started {
 		s.reset()
@@ -90,10 +105,16 @@ func (s *kebaSessionLimit) check(status api.ChargeStatus, now time.Time) (bool, 
 		return s.expiredID != 0, nil
 	}
 
-	// Both readings use station uptime, so pauses and evcc restarts count.
 	// Only act on a fresh report for this station, never a cached RFID tag.
-	if r.Sec-r.StartedS < 4*60*60 {
+	elapsed, err := kebaElapsed(r, now)
+	if err != nil {
+		return s.expiredID != 0, err
+	}
+	if elapsed < 4*60*60 && s.expiredID == 0 {
 		return false, nil
+	}
+	if s.confirmed {
+		return true, nil
 	}
 	s.expiredID, s.started = r.SessionID, r.StartedS
 	if !keba.ValidTag(r.RFIDTag) {

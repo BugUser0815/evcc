@@ -71,6 +71,30 @@ func TestKebaSessionLimitClock(t *testing.T) {
 	}
 }
 
+func TestKebaSessionLimitSynchronizedStation(t *testing.T) {
+	const start int64 = 1767225600
+	for _, tc := range []struct {
+		uptime int64
+		age    int64
+		hold   bool
+		bad    bool
+	}{
+		{356, 129, false, false},
+		{18000, 14399, false, false},
+		{18000, 14400, true, false},
+		{start + 14400, 14400, true, false},
+		{100, 14400, false, true},
+		{18000, -60, false, true},
+	} {
+		s, c := newKebaLimitTest()
+		c.report.StartedS, c.report.Sec = start, tc.uptime
+		hold, err := s.check(api.StatusB, time.Unix(start+tc.age, 0))
+		assert.Equal(t, tc.bad, err != nil)
+		assert.Equal(t, tc.hold, hold)
+		assert.Equal(t, tc.hold, len(c.stops) == 1)
+	}
+}
+
 func TestKebaSessionLimitPauseAndNextGuest(t *testing.T) {
 	s, c := newKebaLimitTest()
 	now := time.Now()
