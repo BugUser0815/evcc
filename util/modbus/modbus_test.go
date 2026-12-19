@@ -5,7 +5,46 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/volkszaehler/mbmd/meters"
 )
+
+type timeoutTransport struct {
+	meters.Connection
+	timeout time.Duration
+}
+
+func (t *timeoutTransport) Timeout(d time.Duration) time.Duration {
+	previous := t.timeout
+	t.timeout = d
+	return previous
+}
+
+func TestSharedTimeoutDuringRequest(t *testing.T) {
+	transport := new(timeoutTransport)
+	physical := &meterConnection{Connection: transport, logger: new(logger)}
+	reader := &Connection{physical: physical, logger: physical.logger}
+	writer := &Connection{physical: physical, logger: physical.logger}
+	started, done := make(chan struct{}), make(chan struct{})
+
+	_, err := reader.exec(func() ([]byte, error) {
+		go func() {
+			close(started)
+			writer.Timeout(time.Second)
+			close(done)
+		}()
+		<-started
+		// The transport itself reads this value without locking.
+		require.Zero(t, transport.timeout)
+		return nil, nil
+	})
+	require.NoError(t, err)
+	select {
+	case <-done:
+		require.Equal(t, time.Second, transport.timeout)
+	case <-time.After(time.Second):
+		t.Fatal("timeout update blocked after request completed")
+	}
+}
 
 // TestSharedSettings ensures the largest delay and timeout wins for all
 // connections sharing the same physical connection
