@@ -1,0 +1,44 @@
+name: Four hour session limit
+
+on:
+  push:
+    branches: [codex/session-limit-4h]
+  pull_request:
+    branches: [master]
+    paths:
+      - '**/*session_limit*.go'
+      - 'core/loadpoint.go'
+      - 'charger/keba*'
+      - 'charger/keba/**'
+      - 'templates/definition/charger/keba-modbus.yaml'
+      - '.github/workflows/session-limit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check charging controls
+        run: |
+          mkdir -p dist && touch dist/empty
+          go test -race ./core ./charger ./charger/keba -run 'SessionLimit|TestEfacecQC45|TestUpdatePowerZero|TestLimitSoc' -count=1 -v
+          go vet ./core ./charger ./charger/keba
+      - name: Run package tests and validate charger documentation
+        run: |
+          go test -race ./core ./charger ./charger/keba ./util/templates -count=1
+          make docs > "$RUNNER_TEMP/charger-docs.log" || { tail -n 25 "$RUNNER_TEMP/charger-docs.log"; exit 1; }
+      - name: Check formatting
+        run: |
+          files=$(git ls-files '*session_limit*.go' 'charger/keba/*.go' charger/keba-modbus.go core/loadpoint.go)
+          gofmt -d $files
+          test -z "$(gofmt -l $files)"

@@ -68,7 +68,7 @@ type Report3 struct {
 type Report100 struct {
 	ID        int    `json:"ID,string"`
 	Serial    string `json:"Serial"`
-	SessionID int64  `json:"SessionID"`
+	SessionID int64  `json:"Session ID"`
 	CurrHW    int    `json:"Curr HW"`
 	EStart    int64  `json:"E start"`
 	EPres     int64  `json:"E pres"`

@@ -26,9 +26,21 @@ params:
     choice: ["tcpip"]
     id: 255
   - name: welcomecharge
+  - name: stopafter4h
+    type: bool
+    advanced: true
+    description:
+      de: Alle Sitzungen nach vier Stunden beenden
+      en: End all sessions after four hours
+    help:
+      de: Nur P30 mit UDP 7090. Pausen zählen mit. Ohne passende RFID-Kennung kann evcc nur die Stromabgabe unterbrechen. Abrechnungsende beim Anbieter prüfen.
+      en: P30 with UDP 7090 only. Pauses count. Without a matching RFID tag evcc can only suspend power. Check the billing end with the provider.
 render: |
   type: keba-modbus
   {{- include "modbus" . }}
   {{- if eq .welcomecharge "true" }}
   features: ["welcomecharge"]
+  {{- end }}
+  {{- if eq .stopafter4h "true" }}
+  stopafter4h: true
   {{- end }}
