@@ -1,0 +1,42 @@
+name: Stop on full charge
+
+on:
+  push:
+    branches: [codex/stop-on-full-soc]
+  pull_request:
+    branches: [master]
+    paths:
+      - '**/*stop_on_full*.go'
+      - 'core/loadpoint.go'
+      - 'charger/efacec-qc45*'
+      - 'charger/keba*'
+      - 'charger/keba/**'
+      - 'templates/definition/charger/efacec-qc45.yaml'
+      - 'templates/definition/charger/keba-modbus.yaml'
+      - '.github/workflows/stop-on-full.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check charging controls
+        run: |
+          mkdir -p dist && touch dist/empty
+          go test -race ./core ./charger ./charger/keba -run 'StopOnFull|TestEfacecQC45|TestUpdatePowerZero|TestLimitSoc' -count=1 -v
+          go vet ./core ./charger ./charger/keba
+      - name: Check formatting
+        run: |
+          files=$(git ls-files '*stop_on_full*.go' 'charger/keba/*.go' charger/efacec-qc45.go charger/keba-modbus.go core/loadpoint.go)
+          gofmt -d $files
+          test -z "$(gofmt -l $files)"
