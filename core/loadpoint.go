@@ -2183,6 +2183,10 @@ func (lp *Loadpoint) Update(sitePower, batteryPower float64, consumption, feedin
 
 	lp.resetHeatingSession()
 
+	// Check the station deadline before vehicle polling or charger sync
+	// can delay the stop or re-enable a closing transaction.
+	sessionExpired := lp.enforceSessionLimit()
+
 	if sr, ok := api.Cap[api.StatusReasoner](lp.charger); ok && lp.GetStatus() == api.StatusB {
 		if r, err := sr.StatusReason(); err == nil {
 			lp.publish(keys.ChargerStatusReason, r)
@@ -2208,6 +2212,10 @@ func (lp *Loadpoint) Update(sitePower, batteryPower float64, consumption, feedin
 	// publish soc after updating charger status to make sure
 	// initial update of connected state matches charger status
 	lp.publishSocAndRange()
+
+	if sessionExpired {
+		return
+	}
 
 	// sync settings with charger
 	if err := lp.syncCharger(); err != nil {

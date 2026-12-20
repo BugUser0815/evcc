@@ -45,6 +45,15 @@ func (c *Connection) ConnectDelay(delay time.Duration) {
 
 // Timeout applies the timeout to the shared physical connection
 func (c *Connection) Timeout(timeout time.Duration) {
+	if timeout <= 0 {
+		return
+	}
+
+	// WithLogger holds this shared lock during transport I/O. Use the same
+	// lock order as exec before accessing the physical connection settings.
+	c.logger.mu.Lock()
+	defer c.logger.mu.Unlock()
+
 	c.physical.setTimeout(timeout)
 }
 

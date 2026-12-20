@@ -79,6 +79,7 @@ func NewKebaFromConfig(ctx context.Context, other map[string]any) (api.Charger, 
 	cc := struct {
 		embed              `mapstructure:",squash"`
 		modbus.TcpSettings `mapstructure:",squash"`
+		StopAfter4h        bool
 	}{
 		TcpSettings: modbus.TcpSettings{
 			ID: 255,
@@ -127,6 +128,17 @@ func NewKebaFromConfig(ctx context.Context, other map[string]any) (api.Charger, 
 			// falsely report the value in “Wh” instead of “0.1 Wh”.
 			wb.energyFactor = 1e3
 		}
+	}
+
+	if cc.StopAfter4h {
+		if len(productCodeStr) != 6 || productCodeStr[0] != '3' {
+			return nil, fmt.Errorf("stopafter4h requires a KEBA P30")
+		}
+		limiter, err := wb.newSessionLimiter(cc.URI)
+		if err != nil {
+			return nil, err
+		}
+		implement.Has[api.SessionLimiter](wb, limiter)
 	}
 
 	if hasEnergyMeter {
