@@ -1,0 +1,39 @@
+template: friesen-werk
+products:
+  - brand: FriesenWerk
+requirements:
+  description:
+    de: >-
+      Erzeuge deinen API-Schlüssel im [FriesenWerk-Kundenportal](https://kundenportal.friesen-werk.de/).
+      Die Viertelstundenpreise enthalten bereits alle verbrauchsabhängigen Nettoentgelte,
+      auch die Zeitfenster bei gebuchtem § 14a Modul 3. Lass Aufschläge und Aufschlagszonen leer.
+      Voreingestellt sind 19 % MwSt.
+    en: >-
+      Create your API key in the [FriesenWerk customer portal](https://kundenportal.friesen-werk.de/).
+      Quarter-hourly prices include all per-kWh charges before VAT, including time-based grid fees
+      if § 14a module 3 is active. Leave charges and charge zones empty.
+      VAT defaults to 19%.
+  evcc: ["skiptest"]
+group: price
+countries: ["DE"]
+params:
+  - name: token
+    required: true
+    description:
+      de: API-Schlüssel
+      en: API key
+  - preset: tariff-base
+  - name: tax
+    default: "0.19"
+  - preset: tariff-features
+render: |
+  type: custom
+  {{ include "tariff-base" . }}
+  features: [cacheable{{ if eq .average "true" }}, average{{ end }}]
+  interval: 15m
+  forecast:
+    source: http
+    uri: https://preis-api.friesen-werk.de/api/v1/prices/evcc
+    headers:
+      Authorization: {{ printf "Bearer %s" (unquote .token) | quote }}
+    jq: . | tostring
