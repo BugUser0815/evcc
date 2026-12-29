@@ -1,0 +1,35 @@
+name: FriesenWerk tariff
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - templates/definition/tariff/friesen-werk.yaml
+      - tariff/friesenwerk_test.go
+      - .github/workflows/friesen-werk.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check FriesenWerk with a local HTTP server
+        run: |
+          mkdir -p dist && touch dist/empty
+          gofmt -d tariff/friesenwerk_test.go
+          test -z "$(gofmt -l tariff/friesenwerk_test.go)"
+          go test -race ./tariff -run '^TestFriesenWerk' -count=1 -v
+      - name: Check tariffs and templates
+        run: |
+          go test -race ./tariff ./util/templates -count=1
+          go vet ./tariff ./util/templates
+          make docs > "$RUNNER_TEMP/tariff-docs.log" || { tail -n 25 "$RUNNER_TEMP/tariff-docs.log"; exit 1; }
